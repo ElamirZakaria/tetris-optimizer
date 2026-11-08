@@ -8,7 +8,7 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 {
+	if len(os.Args) != 2 {
 		log.Fatal("usage: go run main.go <filename>")
 	}
 
@@ -24,18 +24,24 @@ func main() {
 	if err := ValidateTetrominoes(rawPieces); err != nil {
 		log.Fatalf("invalid input: %v", err)
 	}
-
+	labelTetrominoes(rawPieces)
 	fmt.Println("All tetrominoes are valid!")
+	for _, piece := range rawPieces {
+		fmt.Println(piece)
+	}
+
 }
 
 func ValidateTetrominoes(rawPieces []string) error {
+	if !hasValidPieceCount(rawPieces) {
+		return fmt.Errorf("invalid number of tetrominoes: must be between 1 and 26")
+	}
 	for i, raw := range rawPieces {
 		pieceNum := i + 1
 
 		if !hasValidGrid(raw) {
 			return fmt.Errorf("tetromino #%d must be a 4x4 grid of '.' and '#'", pieceNum)
 		}
-
 		if blockCount := countBlocks(raw); blockCount != 4 {
 			return fmt.Errorf("tetromino #%d has %d blocks, expected 4", pieceNum, blockCount)
 		}
@@ -65,6 +71,9 @@ func hasValidGrid(raw string) bool {
 		}
 	}
 	return true
+}
+func hasValidPieceCount(rawPieces []string) bool {
+	return len(rawPieces) <= 26 && len(rawPieces) > 0
 }
 
 // countBlocks returns the number of '#' cells in the piece string.
@@ -107,4 +116,10 @@ func countConnected(lines []string, r, c int) int {
 	visited += countConnected(lines, r, c-1) // Left
 
 	return visited
+}
+func labelTetrominoes(rawPieces []string) {
+	for i := 0; i < len(rawPieces); i++ {
+		rawPieces[i] = strings.ReplaceAll(rawPieces[i], "#", string(byte('A'+i)))
+	}
+
 }
