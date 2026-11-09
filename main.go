@@ -7,7 +7,17 @@ import (
 	"strings"
 )
 
+type Point struct {
+	X int
+	Y int
+}
+type Tetromino struct {
+	coords [4]Point
+	label  rune
+}
+
 func main() {
+	var pieces []Tetromino
 	if len(os.Args) != 2 {
 		log.Fatal("usage: go run main.go <filename>")
 	}
@@ -24,12 +34,16 @@ func main() {
 	if err := ValidateTetrominoes(rawPieces); err != nil {
 		log.Fatalf("invalid input: %v", err)
 	}
-	labelTetrominoes(rawPieces)
-	fmt.Println("All tetrominoes are valid!")
-	for _, piece := range rawPieces {
-		fmt.Println(piece)
+	for i := 0; i < len(rawPieces); i++ {
+		pieces = append(pieces, ParseAndNormalize(rawPieces[i], rune('A'+i)))
 	}
-
+	sol := SolveTetrominoes(pieces)
+	for i := 0; i < len(sol); i++ {
+		for j := 0; j < len(sol[i]); j++ {
+			fmt.Print(string(sol[i][j]), " ")
+		}
+		fmt.Println()
+	}
 }
 
 func ValidateTetrominoes(rawPieces []string) error {
@@ -117,9 +131,94 @@ func countConnected(lines []string, r, c int) int {
 
 	return visited
 }
-func labelTetrominoes(rawPieces []string) {
-	for i := 0; i < len(rawPieces); i++ {
-		rawPieces[i] = strings.ReplaceAll(rawPieces[i], "#", string(byte('A'+i)))
-	}
 
+func ParseAndNormalize(raw string, label rune) Tetromino {
+	var (
+		pts   []Point
+		piece Tetromino
+	)
+	minC, minR := 4, 4
+	lines := strings.Split(strings.TrimSpace(raw), "\n")
+
+	for r := 0; r < 4; r++ {
+		for c := 0; c < 4; c++ {
+			if lines[r][c] == '#' {
+				pts = append(pts, Point{r, c})
+				if minR > r {
+					minR = r
+				}
+				if minC > c {
+					minC = c
+				}
+			}
+		}
+	}
+	piece.label = label
+	for i := 0; i < 4; i++ {
+		piece.coords[i].X = pts[i].X - minR
+		piece.coords[i].Y = pts[i].Y - minC
+	}
+	return piece
+}
+func createBoard(size int) [][]rune {
+	board := make([][]rune, size)
+	for i := range board {
+		board[i] = make([]rune, size)
+		for j := range board[i] {
+			board[i][j] = '.'
+		}
+	}
+	return board
+}
+func setPiece(board [][]rune, piece Tetromino, r, c int, val rune) {
+	for _, pt := range piece.coords {
+		board[r+pt.X][c+pt.Y] = val
+	}
+}
+func SolveTetrominoes(pieces []Tetromino) [][]rune {
+	size := 2
+	for size*size < len(pieces)*4 {
+		size++
+	}
+	for {
+		board := createBoard(size)
+		if solve(board, pieces, 0) {
+			return board
+		}
+		size++
+	}
+}
+func solve(board [][]rune, pieces []Tetromino, index int) bool {
+	if index == len(pieces) {
+		return true
+	}
+	size := len(board)
+	piece := pieces[index]
+
+	for r := 0; r < size; r++ {
+		for c := 0; c < size; c++ {
+			if canPlace(board, piece, r, c) {
+				setPiece(board, piece, r, c, piece.label)
+				if solve(board, pieces, index+1) {
+					return true
+				}
+				setPiece(board, piece, r, c, '.')
+			}
+		}
+	}
+	return false
+}
+func canPlace(board [][]rune, piece Tetromino, r, c int) bool {
+	size := len(board)
+	for _, pt := range piece.coords {
+		newR := r + pt.X
+		newC := c + pt.Y
+		if newR < 0 || newR >= size || newC < 0 || newC >= size {
+			return false
+		}
+		if board[newR][newC] != '.' {
+			return false
+		}
+	}
+	return true
 }
