@@ -13,7 +13,9 @@ type Point struct {
 }
 type Tetromino struct {
 	coords [4]Point
-	label  rune
+	label  byte
+	height int
+	width  int
 }
 
 func main() {
@@ -35,7 +37,7 @@ func main() {
 		log.Fatalf("invalid input: %v", err)
 	}
 	for i := 0; i < len(rawPieces); i++ {
-		pieces = append(pieces, ParseAndNormalize(rawPieces[i], rune('A'+i)))
+		pieces = append(pieces, ParseAndNormalize(rawPieces[i], byte('A'+i)))
 	}
 	sol := SolveTetrominoes(pieces)
 	for _, row := range sol {
@@ -132,12 +134,13 @@ func countConnected(lines []string, r, c int) int {
 	return visited
 }
 
-func ParseAndNormalize(raw string, label rune) Tetromino {
+func ParseAndNormalize(raw string, label byte) Tetromino {
 	var (
 		pts   []Point
 		piece Tetromino
 	)
 	minC, minR := 4, 4
+	maxC, maxR := -1, -1
 	lines := strings.Split(strings.TrimSpace(raw), "\n")
 
 	for r := 0; r < 4; r++ {
@@ -150,56 +153,106 @@ func ParseAndNormalize(raw string, label rune) Tetromino {
 				if minC > c {
 					minC = c
 				}
+				if maxR < r {
+					maxR = r
+				}
+				if maxC < c {
+					maxC = c
+				}
 			}
 		}
 	}
 	piece.label = label
+	piece.height = maxR - minR + 1
+	piece.width = maxC - minC + 1
 	for i := 0; i < 4; i++ {
 		piece.coords[i].X = pts[i].X - minR
 		piece.coords[i].Y = pts[i].Y - minC
 	}
 	return piece
 }
-func createBoard(size int) [][]rune {
-	board := make([][]rune, size)
+func createBoard(size int) [][]byte {
+	board := make([][]byte, size)
 	for i := range board {
-		board[i] = make([]rune, size)
+		board[i] = make([]byte, size)
 		for j := range board[i] {
 			board[i][j] = '.'
 		}
 	}
 	return board
 }
-func setPiece(board [][]rune, piece Tetromino, r, c int, val rune) {
+func setPiece(board [][]byte, piece Tetromino, r, c int, val byte) {
 	for _, pt := range piece.coords {
 		board[r+pt.X][c+pt.Y] = val
 	}
 }
-func SolveTetrominoes(pieces []Tetromino) [][]rune {
+func SolveTetrominoes(pieces []Tetromino) [][]byte {
 	size := 2
 	for size*size < len(pieces)*4 {
 		size++
 	}
+	prevSame := make([]int, len(pieces))
+	for i, p := range pieces {
+		if p.width > size {
+			size = p.width
+		}
+		if p.height > size {
+			size = p.height
+		}
+		prevSame[i] = -1
+		for j := i - 1; j >= 0; j-- {
+			if pieces[j].coords == p.coords {
+				prevSame[i] = j
+				break
+			}
+		}
+	}
+	placedPos := make([]int, len(pieces))
 	for {
 		board := createBoard(size)
-		if solve(board, pieces, 0) {
+		visited := make([][]bool, size)
+		for i := range visited {
+			visited[i] = make([]bool, size)
+		}
+		maxEmpty := size*size - len(pieces)*4
+		if solve(board, visited, pieces, prevSame, placedPos, maxEmpty, 0) {
 			return board
 		}
 		size++
 	}
 }
-func solve(board [][]rune, pieces []Tetromino, index int) bool {
+
+func solve(board [][]byte, visited [][]bool, pieces []Tetromino, prevSame, placedPos []int, maxEmpty, index int) bool {
 	if index == len(pieces) {
 		return true
 	}
+
 	size := len(board)
 	piece := pieces[index]
 
-	for r := 0; r < size; r++ {
-		for c := 0; c < size; c++ {
+	startPos := 0
+	if prev := prevSame[index]; prev != -1 {
+		startPos = placedPos[prev] + 1
+	}
+
+	startR := startPos / size
+	startC := startPos % size
+
+	maxR := size - piece.height
+	maxC := size - piece.width
+
+	for r := startR; r <= maxR; r++ {
+		cStart := 0
+		if r == startR {
+			cStart = startC
+		}
+		for c := cStart; c <= maxC; c++ {
 			if canPlace(board, piece, r, c) {
 				setPiece(board, piece, r, c, piece.label)
-				if solve(board, pieces, index+1) {
+				placedPos[index] = r*size + c
+
+				if (!hasTooMuchDeadSpace(board, visited, maxEmpty)) &&
+					solve(board, visited, pieces, prevSame, placedPos, maxEmpty, index+1) {
 					return true
 				}
 				setPiece(board, piece, r, c, '.')
@@ -208,17 +261,61 @@ func solve(board [][]rune, pieces []Tetromino, index int) bool {
 	}
 	return false
 }
-func canPlace(board [][]rune, piece Tetromino, r, c int) bool {
-	size := len(board)
+func canPlace(board [][]byte, piece Tetromino, r, c int) bool {
 	for _, pt := range piece.coords {
-		newR := r + pt.X
-		newC := c + pt.Y
-		if newR < 0 || newR >= size || newC < 0 || newC >= size {
-			return false
-		}
-		if board[newR][newC] != '.' {
+		if board[r+pt.X][c+pt.Y] != '.' {
 			return false
 		}
 	}
 	return true
 }
+func hasTooMuchDeadSpace(board [][]byte, visited [][]bool, maxEmpty int) bool {
+	size := len(board)
+	for i := range visited {
+		clear(visited[i])
+	}
+
+	deadCells := 0
+	for r := 0; r < size; r++ {
+		for c := 0; c < size; c++ {
+			if board[r][c] == '.' && !visited[r][c] {
+				pocketSize := countEmptyPocket(board, visited, r, c)
+				if pocketSize < 4 {
+					deadCells += pocketSize
+					if deadCells > maxEmpty {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+func countEmptyPocket(board [][]byte, visited [][]bool, r, c int) int {
+	size := len(board)
+	if r < 0 || r >= size || c < 0 || c >= size || visited[r][c] || board[r][c] != '.' {
+		return 0
+	}
+	visited[r][c] = true
+	return 1 +
+		countEmptyPocket(board, visited, r-1, c) +
+		countEmptyPocket(board, visited, r+1, c) +
+		countEmptyPocket(board, visited, r, c-1) +
+		countEmptyPocket(board, visited, r, c+1)
+}
+
+// func canPlace(board [][]byte, piece Tetromino, r, c int) bool {
+// 	size := len(board)
+// 	for _, pt := range piece.coords {
+// 		newR := r + pt.X
+// 		newC := c + pt.Y
+// 		if newR < 0 || newR >= size || newC < 0 || newC >= size {
+// 			return false
+// 		}
+// 		if board[newR][newC] != '.' {
+// 			return false
+// 		}
+// 	}
+// 	return true
+// }
