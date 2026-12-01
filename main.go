@@ -38,15 +38,13 @@ func main() {
 		pieces = append(pieces, ParseAndNormalize(rawPieces[i], rune('A'+i)))
 	}
 	sol := SolveTetrominoes(pieces)
-	for i := 0; i < len(sol); i++ {
-		for j := 0; j < len(sol[i]); j++ {
-			fmt.Print(string(sol[i][j]), " ")
-		}
-		fmt.Println()
+	for _, row := range sol {
+		fmt.Println(string(row))
 	}
 }
 
 func ValidateTetrominoes(rawPieces []string) error {
+
 	if !hasValidPieceCount(rawPieces) {
 		return fmt.Errorf("invalid number of tetrominoes: must be between 1 and 26")
 	}
@@ -86,6 +84,8 @@ func hasValidGrid(raw string) bool {
 	}
 	return true
 }
+
+// Check Number of pieces is less than 26 & more than 0 [A-Z]
 func hasValidPieceCount(rawPieces []string) bool {
 	return len(rawPieces) <= 26 && len(rawPieces) > 0
 }
